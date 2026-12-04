@@ -18,7 +18,7 @@
     if (window.__cmChatInstalled) return;
     window.__cmChatInstalled = true;
 
-    var VERSION = '4.1';
+    var VERSION = '4.2';
     var PREFIX = '#%^&114514*/n';     
     var COLLAB_HOST = 'socketcoll.codemao.cn';
     var COMMENT_LOCATION = [9999, 9999];
@@ -475,7 +475,7 @@
             if (img && !/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(img)) {
                 throw new Error('图片格式不支持');
             }
-            if (img && img.length > 55000) throw new Error('图片太大，换一张小一点儿的');
+            if (img && img.length > 190000) throw new Error('图片太大，换一张小一点儿的');
 
             var cid = 'chat_' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
             var body = { v: 1, id: cid, c: state.clientId, u: state.userId || 0,
@@ -491,7 +491,7 @@
                 body.mentions = extra.mentions.map(Number).filter(function (x) { return !!x; }).slice(0, 20);
             }
             var full = PREFIX + JSON.stringify(body);
-            if (full.length > 60000) throw new Error('这条消息太长，图片请换小一点');
+            if (full.length > 210000) throw new Error('这条消息太长，图片请换小一点');
 
             
             var cmd = commentCmd(cid, {

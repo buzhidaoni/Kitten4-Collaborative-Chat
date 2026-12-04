@@ -270,8 +270,17 @@
         var lightbox = el('div', 'cmc-lightbox cmc-hidden');
         lightbox.id = 'cmc-lightbox';
         var bigImg = document.createElement('img');
-        bigImg.alt = '';
+        bigImg.alt = '图片大图';
+        bigImg.id = 'cmc-lightbox-img';
+        var bigMeta = el('div', 'cmc-lightbox-meta', '');
+        bigMeta.id = 'cmc-lightbox-meta';
+        var bigClose = el('button', 'cmc-lightbox-close', '×');
+        bigClose.id = 'cmc-lightbox-close';
+        bigClose.type = 'button';
+        bigClose.title = '关闭（Esc）';
         lightbox.appendChild(bigImg);
+        lightbox.appendChild(bigMeta);
+        lightbox.appendChild(bigClose);
 
         root.appendChild(panel);
         root.appendChild(btn);
@@ -287,7 +296,7 @@
             empty: empty,
             jump: jump, jumpTxt: jumpTxt,
             tip: tip, tipText: tipText, tipBtn: tipBtn, tipClose: tipClose,
-            lightbox: lightbox, bigImg: bigImg
+            lightbox: lightbox, bigImg: bigImg, bigMeta: bigMeta, bigClose: bigClose
         };
         bind();
         loadPos();
@@ -335,7 +344,18 @@
             if (picked.length) addImages(picked);
         });
         nodes.previewX.addEventListener('click', clearImage);
-        nodes.lightbox.addEventListener('click', function () { nodes.lightbox.classList.add('cmc-hidden'); });
+        function closeLightbox() {
+            nodes.lightbox.classList.add('cmc-hidden');
+            nodes.bigImg.removeAttribute('src');
+            nodes.bigMeta.textContent = '';
+        }
+        nodes.lightbox.addEventListener('click', closeLightbox);
+        nodes.bigImg.addEventListener('click', function (e) { e.stopPropagation(); });
+        nodes.bigMeta.addEventListener('click', function (e) { e.stopPropagation(); });
+        nodes.bigClose.addEventListener('click', function (e) { e.stopPropagation(); closeLightbox(); });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && !nodes.lightbox.classList.contains('cmc-hidden')) closeLightbox();
+        });
 
         
         nodes.panel.addEventListener('mousedown', function (e) {
@@ -562,10 +582,11 @@
 
 
 
-    var IMG_MAX = 600;
-    var IMG_BUDGET = 52000;    
-    var IMG_HARD = 54000;      
-    var IMG_MIN = 200;         
+    var IMG_MAX_W = 1920;
+    var IMG_MAX_H = 1080;
+    var IMG_BUDGET = 165000;
+    var IMG_HARD = 185000;
+    var IMG_MIN = 480;
 
     function hasAlpha(cv) {
         try {
@@ -579,9 +600,10 @@
         var w = img.width, h = img.height;
         if (!w || !h) return null;
 
-        var side = IMG_MAX, alpha = false, first = true;
+        var capW = IMG_MAX_W, capH = IMG_MAX_H;
+        var alpha = false, first = true;
         for (var round = 0; round < 10; round++) {
-            var scale = Math.min(1, side / Math.max(w, h));
+            var scale = Math.min(1, capW / w, capH / h);
             var cw = Math.max(1, Math.round(w * scale));
             var ch = Math.max(1, Math.round(h * scale));
             var cv = document.createElement('canvas');
@@ -594,8 +616,9 @@
                 return { url: url, w: cw, h: ch, alpha: alpha,
                     kb: Math.max(1, Math.round(url.length / 1024)) };
             }
-            if (side <= IMG_MIN) break;
-            side = Math.max(IMG_MIN, Math.round(side * 0.84));
+            if (cw <= IMG_MIN && ch <= IMG_MIN) break;
+            capW = Math.max(IMG_MIN, Math.round(capW * 0.84));
+            capH = Math.max(IMG_MIN, Math.round(capH * 0.84));
         }
         return null;
     }
@@ -1286,6 +1309,7 @@
                 im.src = u;
                 im.addEventListener('click', function () {
                     nodes.bigImg.src = u;
+                    nodes.bigMeta.textContent = (im.naturalWidth || 0) + ' × ' + (im.naturalHeight || 0) + ' · 点击空白处关闭';
                     nodes.lightbox.classList.remove('cmc-hidden');
                 });
                 
