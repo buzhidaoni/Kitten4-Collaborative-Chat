@@ -1,25 +1,10 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 (function () {
     'use strict';
     if (window.__cmChatInstalled) return;
     window.__cmChatInstalled = true;
 
-    var VERSION = '4.2';
-    var PREFIX = '#%^&114514*/n';     
+    var VERSION = '5.0';
+    var PREFIX = '#%^&114514*/n';
     var COLLAB_HOST = 'socketcoll.codemao.cn';
     var COMMENT_LOCATION = [9999, 9999];
     var COMMENT_SIZE = [140, 48];
@@ -30,11 +15,13 @@
         version: VERSION,
         clientId: 'c' + Math.random().toString(36).slice(2, 10),
         connected: false,
+        collab: false,
         roomId: null,
         actorId: null,
         sceneId: null,
-        userId: null,       
-        selfName: null,     
+        chatSceneId: null,
+        userId: null,
+        selfName: null,
         revision: 1,
         framesIn: 0,
         msgIn: 0,
@@ -43,14 +30,12 @@
         lastAck: null,
         lastError: null
     };
-    state.users = Object.create(null);   
-    window.__cmChatDebug = state;   
+    state.users = Object.create(null);
+    window.__cmChatDebug = state;
 
     var seen = Object.create(null);
     var seenN = 0;
     var socket = null;
-
-    
 
     function toUI(msg) {
         msg.__cmChat = 1;
@@ -61,9 +46,11 @@
             type: 'CM_STATUS',
             s: {
                 connected: state.connected,
+                collab: !!state.collab,
                 roomId: state.roomId,
                 projectName: state.projectName || '',
                 actorId: state.actorId,
+                chatSceneId: state.chatSceneId,
                 revision: state.revision,
                 msgIn: state.msgIn,
                 msgOut: state.msgOut,
@@ -73,8 +60,6 @@
             }
         });
     }
-
-    
 
     function identity() {
         var list = [];
@@ -111,7 +96,7 @@
         if (state.userId !== null && Number(state.userId) === Number(id)) {
             if (next.n && next.n !== state.selfName) { state.selfName = next.n; changed = true; }
         }
-        if (changed) identity();     
+        if (changed) identity();
     }
 
     function learnSelfId(id) {
@@ -143,7 +128,6 @@
         return { name: arr[0], args: arr.slice(1), nsp: nsp };
     }
 
-    
     function flattenOps(op) {
         var out = [];
         (function walk(node) {
@@ -154,7 +138,6 @@
         return out;
     }
 
-    
     function isOurLoc(loc) {
         return Array.isArray(loc) &&
             Number(loc[0]) === COMMENT_LOCATION[0] &&
@@ -168,73 +151,46 @@
         var action = cmd[i + 2];
         if (typeof cid !== 'string' || !action || typeof action !== 'object') return null;
         var isOurs = cid.indexOf('chat_') === 0;
+        var inChat = cmd[1] === 'scenes' && typeof state.chatSceneId === 'string' &&
+            cmd[2] === state.chatSceneId && cmd[3] === 'block_data_json' && i === 4;
 
         if (action.i && typeof action.i === 'object' && typeof action.i.text === 'string') {
-            if (action.i.text.indexOf(PREFIX) !== 0) return null;   
-            if (!isOurLoc(action.i.location)) return { kind: 'elsewhere', cid: cid };
+            if (action.i.text.indexOf(PREFIX) !== 0) return null;
+            if (!inChat || !isOurLoc(action.i.location)) return { kind: 'elsewhere', cid: cid };
             return { kind: 'create', cid: cid, text: action.i.text.slice(PREFIX.length) };
         }
-        if (action.r === true && isOurs) return { kind: 'delete', cid: cid };
+        if (action.r === true && isOurs) return { kind: inChat ? 'delete' : 'elsewhere', cid: cid };
         return null;
     }
 
-    
-
-    
-
-
-
-    function pickActorId(doc) {
+    function pickChatScene(doc) {
         try {
-            var theatre = doc && doc.theatre;
-            if (!theatre) return null;
-
-            var list = [], seenIds = Object.create(null);
-            function push(id, why) {
-                if (typeof id !== 'string' || !id || seenIds[id]) return;
-                seenIds[id] = 1;
-                list.push({ id: id, why: why });
+            var t = doc && doc.theatre;
+            if (!t || !t.scenes) return null;
+            var order = Array.isArray(t.scenes_order) ? t.scenes_order : [];
+            for (var i = 0; i < order.length; i++) {
+                var id = order[i];
+                if (typeof id === 'string' && t.scenes[id]) return id;
             }
-
-            var sceneId = theatre.current_scene;
-            var scene = theatre.scenes && theatre.scenes[sceneId];
-            if (scene) {
-                var sa = scene.actors;
-                if (Array.isArray(sa)) sa.forEach(function (id) { push(id, 'scene'); });
-                else if (sa && typeof sa === 'object') Object.keys(sa).forEach(function (id) { push(id, 'scene'); });
-                if (typeof scene.current_actor === 'string') push(scene.current_actor, 'scene');
-            }
-
-            var ta = theatre.actors;
-            if (Array.isArray(ta)) ta.forEach(function (id) { push(id, 'theatre'); });
-            else if (ta && typeof ta === 'object') Object.keys(ta).forEach(function (id) { push(id, 'theatre'); });
-
-            
-            if (!list.length) {
-                Object.keys(theatre.scenes || {}).forEach(function (k) {
-                    var a = (theatre.scenes[k] || {}).actors;
-                    if (Array.isArray(a)) a.forEach(function (id) { push(id, 'any-scene'); });
-                    else if (a && typeof a === 'object') Object.keys(a).forEach(function (id) { push(id, 'any-scene'); });
-                });
-            }
-            if (!list.length) return null;
-
-            
-            var actorsMap = (ta && !Array.isArray(ta) && typeof ta === 'object') ? ta : null;
-            var best = null;
-            list.forEach(function (c) {
-                var rec = actorsMap ? actorsMap[c.id] : null;
-                var score = 0;
-                if (rec && rec.block_data_json) score += 4;
-                if (c.why === 'scene') score += 2;
-                if (!best || score > best.score) best = { id: c.id, score: score, why: c.why };
-            });
-            state.actorSource = best.why;
-            return best.id;
+            var keys = Object.keys(t.scenes);
+            return keys.length ? keys[0] : null;
         } catch (e) {
-            state.lastError = 'pickActor: ' + e.message;
+            state.lastError = 'pickChatScene: ' + e.message;
             return null;
         }
+    }
+
+    function ensureChatScene() {
+        try {
+            var t = state.doc && state.doc.theatre;
+            if (state.chatSceneId && t && t.scenes && t.scenes[state.chatSceneId]) return state.chatSceneId;
+        } catch (e) {}
+        var sid = pickChatScene(state.doc);
+        if (sid) {
+            state.chatSceneId = sid;
+            state.actorId = sid;
+        }
+        return sid;
     }
 
     function learnFromJoinAck(payload) {
@@ -247,10 +203,8 @@
             if (!theatre) { state.lastError = 'doc 里没有 theatre'; return; }
             state.joinInfo.theatreKeys = Object.keys(theatre).slice(0, 12);
 
-            
             state.doc = d.doc;
 
-            
             var pn = d.doc.project_name || d.doc.work_name || '';
             if (typeof pn === 'string' && pn) state.projectName = pn;
 
@@ -258,39 +212,29 @@
             if (sceneId) state.sceneId = sceneId;
             if (typeof d.revision === 'number') state.revision = Math.max(state.revision, d.revision);
 
-            var id = pickActorId(d.doc);
-            if (id) {
-                state.actorId = id;
-                state.joinInfo.actors = (theatre.actors && !Array.isArray(theatre.actors))
-                    ? Object.keys(theatre.actors).length
-                    : (Array.isArray(theatre.actors) ? theatre.actors.length : 0);
+            var sid = pickChatScene(d.doc);
+            if (sid) {
+                state.chatSceneId = sid;
+                state.actorId = sid;
+                state.joinInfo.scenes = (theatre.scenes && typeof theatre.scenes === 'object')
+                    ? Object.keys(theatre.scenes).length
+                    : 0;
             }
             status();
             sweepLegacy(d.doc);
         } catch (e) { state.lastError = 'join_ack: ' + e.message; }
     }
 
-    function learnFromOp(cmd) {
-        if (cmd[0] === 'theatre' && cmd[1] === 'actors' && typeof cmd[2] === 'string') {
-            if (state.actorId !== cmd[2]) { state.actorId = cmd[2]; status(); }
-        }
-    }
-
-    
-
-    
     function onIncoming(raw) {
         var pkt = parseFrame(raw);
         if (!pkt) return false;
 
-        
         state.recent = state.recent || [];
         state.recent.push(pkt.name + '(' + String(raw).length + ')');
         if (state.recent.length > 12) state.recent.shift();
 
         if (pkt.name === 'join_ack') { learnFromJoinAck(pkt.args[0]); return false; }
 
-        
         if (pkt.name === 'svr_user_status_change') {
             var list = pkt.args[0];
             if (!Array.isArray(list)) list = [list];
@@ -302,7 +246,7 @@
             var a = pkt.args[0] || {};
             state.acks++;
             state.lastAck = { code: a.code, t: Date.now() };
-            if (a.user_id) learnSelfId(a.user_id);   
+            if (a.user_id) learnSelfId(a.user_id);
             toUI({ type: 'CM_ACK', code: a.code });
 
             var pend = state.pendingChat;
@@ -314,7 +258,6 @@
                     burnNow(0);
                 }
             } else if (pend && !pend.retried) {
-                
                 pend.retried = true;
                 setTimeout(function () {
                     try { sendCommand(pend.cmd); toUI({ type: 'CM_RETRY' }); } catch (e) {}
@@ -333,7 +276,6 @@
         var mineCount = 0, hits = [];
 
         cmds.forEach(function (cmd) {
-            learnFromOp(cmd);
             var info = inspectComment(cmd);
             if (info) { mineCount++; if (info.kind === 'create') hits.push(info); }
         });
@@ -342,14 +284,14 @@
             var body = null;
             try { body = JSON.parse(hit.text); } catch (e) { body = null; }
             if (!body || typeof body !== 'object') return;
-            if (body.c && body.c === state.clientId) return;          
-            if (body.id && seen[body.id]) return;                     
+            if (body.c && body.c === state.clientId) return;
+            if (body.id && seen[body.id]) return;
             if (body.id) {
                 seen[body.id] = 1;
                 if (++seenN > 500) { seen = Object.create(null); seenN = 0; }
             }
             state.msgIn++;
-            
+
             var uid = Number(body.u) || 0;
             var known = uid && state.users[uid] ? state.users[uid].n : '';
             var nick = known || String(body.n || '对方');
@@ -358,7 +300,7 @@
             var mentions = Array.isArray(body.mentions)
                 ? body.mentions.map(Number).filter(function (x) { return !!x; }).slice(0, 20) : [];
             var ava = (uid && state.users[uid] && state.users[uid].a) || '';
-            
+
             var gid = typeof body.g === 'string' && body.g ? body.g.slice(0, 24) : '';
             toUI({
                 type: 'CM_RECEIVE',
@@ -379,13 +321,9 @@
             status();
         });
 
-        
         return mineCount > 0 && mineCount === cmds.length;
     }
 
-    
-
-    
     function nextRevision() {
         state.revision = (state.revision || 0) + 1;
         return state.revision;
@@ -398,52 +336,53 @@
             op: [[cmd]],
             lock: []
         }]);
-        
         state.selfSending = true;
         try { socket.send(frame); } finally { state.selfSending = false; }
     }
 
     function sendCommand(cmd) {
-        if (!state.actorId) throw new Error('还没拿到角色信息，请稍后再试');
+        if (!state.chatSceneId) throw new Error('屏幕1的背景还没同步，请稍后再试');
         sendRaw(cmd);
     }
-
-    
 
     function sweepLegacy(doc) {
         if (state.swept) return;
         state.swept = true;
         try {
             var t = doc && doc.theatre;
-            var actorsMap = t && t.actors;
-            if (!actorsMap || typeof actorsMap !== 'object' || Array.isArray(actorsMap)) return;
+            if (!t) return;
             var found = [];
-            Object.keys(actorsMap).forEach(function (aid) {
-                var bd = (actorsMap[aid] || {}).block_data_json;
-                var comments = bd && bd.comments;
-                if (!comments || typeof comments !== 'object') return;
-                Object.keys(comments).forEach(function (cid) {
-                    var it = comments[cid];
-                    if (it && typeof it.text === 'string' && it.text.indexOf(PREFIX) === 0) {
-                        found.push({ actorId: aid, cid: cid });
-                    }
+            function scan(kind, map) {
+                if (!map || typeof map !== 'object' || Array.isArray(map)) return;
+                Object.keys(map).forEach(function (eid) {
+                    if (kind === 'scenes' && eid === state.chatSceneId) return;
+                    var bd = (map[eid] || {}).block_data_json;
+                    var comments = bd && bd.comments;
+                    if (!comments || typeof comments !== 'object') return;
+                    Object.keys(comments).forEach(function (cid) {
+                        var it = comments[cid];
+                        if (it && typeof it.text === 'string' && it.text.indexOf(PREFIX) === 0) {
+                            found.push({ kind: kind, entityId: eid, cid: cid });
+                        }
+                    });
                 });
-            });
+            }
+            scan('actors', t.actors);
+            scan('scenes', t.scenes);
             if (!found.length) return;
             state.legacyFound = found.length;
             found.slice(0, 12).forEach(function (item, i) {
                 setTimeout(function () {
                     try {
-                        sendRaw(['theatre', 'actors', item.actorId, 'block_data_json', 'comments', item.cid, { r: true }]);
+                        sendRaw(['theatre', item.kind, item.entityId, 'block_data_json', 'comments', item.cid, { r: true }]);
                     } catch (e) {}
                 }, 1200 + i * 500);
             });
         } catch (e) { state.lastError = 'sweep: ' + e.message; }
     }
 
-    
     function commentCmd(cid) {
-        var base = ['theatre', 'actors', state.actorId, 'block_data_json', 'comments', cid];
+        var base = ['theatre', 'scenes', state.chatSceneId, 'block_data_json', 'comments', cid];
         return base.concat([].slice.call(arguments, 1));
     }
 
@@ -453,18 +392,11 @@
         try {
             if (!socket || socket.readyState !== 1) throw new Error('协作连接还没建立，请确认已进入多人编辑');
 
-            
-            
-            if (!state.actorId) {
-                var fromDoc = pickActorId(state.doc);
-                if (fromDoc) state.actorId = fromDoc;
-            }
-            if (!state.actorId) {
+            if (!ensureChatScene()) {
                 if (tries < 8) { setTimeout(function () { sendChat(text, nickname, reqId, extra, tries + 1); }, 350); return; }
-                throw new Error('项目结构还没同步完，稍等两秒再发一次');
+                throw new Error('还没同步到屏幕1的背景，稍后再试');
             }
 
-            
             var quiet = 300 - (Date.now() - (state.lastAppOpAt || 0));
             if (quiet > 0 && tries < 40) {
                 setTimeout(function () { sendChat(text, nickname, reqId, extra, tries + 1); }, quiet + 30);
@@ -475,14 +407,12 @@
             if (img && !/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(img)) {
                 throw new Error('图片格式不支持');
             }
-            if (img && img.length > 190000) throw new Error('图片太大，换一张小一点儿的');
 
             var cid = 'chat_' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
             var body = { v: 1, id: cid, c: state.clientId, u: state.userId || 0,
                 n: state.selfName || nickname || '匿名', t: text, ts: Date.now() };
             if (img) body.img = img;
             if (extra.gid) {
-                
                 body.g = String(extra.gid).slice(0, 24);
                 body.gi = Number(extra.gi) || 0;
                 body.gt = Math.max(1, Math.min(20, Number(extra.gt) || 1));
@@ -491,9 +421,7 @@
                 body.mentions = extra.mentions.map(Number).filter(function (x) { return !!x; }).slice(0, 20);
             }
             var full = PREFIX + JSON.stringify(body);
-            if (full.length > 210000) throw new Error('这条消息太长，图片请换小一点');
 
-            
             var cmd = commentCmd(cid, {
                 i: {
                     id: cid,
@@ -541,11 +469,10 @@
         }
     }
 
-    
-
     function attach(ws, url) {
         socket = ws;
-        window.__cmChatSocket = ws;     
+        window.__cmChatSocket = ws;
+        state.collab = true;
         state.connected = ws.readyState === 1;
         var m = /work_id=(\d+)/.exec(url);
         if (m) state.roomId = m[1];
@@ -553,7 +480,7 @@
         ws.addEventListener('message', function (ev) {
             var block = false;
             try { block = onIncoming(ev.data); } catch (e) { state.lastError = 'in: ' + e.message; }
-            if (block) ev.stopImmediatePropagation();   
+            if (block) ev.stopImmediatePropagation();
         });
         ws.addEventListener('open', function () {
             state.connected = true; status();
@@ -562,7 +489,6 @@
             state.connected = false; status();
         });
 
-        
         var rawSend = ws.send;
         try {
             ws.send = function (data) {
@@ -572,8 +498,7 @@
                         if (typeof pkt.args[0].revision === 'number') {
                             state.revision = Math.max(state.revision, pkt.args[0].revision);
                         }
-                        if (!state.selfSending) state.lastAppOpAt = Date.now();   
-                        flattenOps(pkt.args[0].op).forEach(learnFromOp);
+                        if (!state.selfSending) state.lastAppOpAt = Date.now();
                     }
                 } catch (e) {}
                 return rawSend.apply(ws, arguments);
@@ -596,8 +521,6 @@
     });
     try { Object.defineProperty(PatchedWebSocket, 'name', { value: 'WebSocket' }); } catch (e) {}
     window.WebSocket = PatchedWebSocket;
-
-    
 
     window.addEventListener('message', function (ev) {
         if (ev.source && ev.source !== window) return;

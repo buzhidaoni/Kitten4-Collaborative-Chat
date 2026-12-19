@@ -13,7 +13,7 @@
     if (window.__cmChatUI) return;
 
     
-    var IS_EDITOR = (location.host === 'kitten4.codemao.cn' && location.pathname === '/');
+    var IS_EDITOR = (location.host === 'kitten4.codemao.cn');
     if (!IS_EDITOR && location.protocol !== 'file:') return;
 
     window.__cmChatUI = true;
@@ -24,7 +24,7 @@
     var users = [];            
 
     var st = {
-        connected: false, roomId: null, projectName: '', actorId: null,
+        connected: false, collab: false, roomId: null, projectName: '', actorId: null,
         msgIn: 0, msgOut: 0, acks: 0, lastError: null, revision: 0
     };
     var msgs = [];
@@ -39,11 +39,12 @@
     var TITLE_RE = /^（你有\d+条消息未读）/;   
     var nodes = {};
     var open = false;
-    var hideTimer = null;
     var pendingImgs = [];      
     var MAX_IMGS = 9;          
     var SEND_GAP = 600;        
     var mention = { open: false, items: [], index: 0 };
+    var shotNodes = {};
+    var shot = { active: false, drag: null, rect: null };
 
     
     var POS_KEY = 'cmc.pos.v1';
@@ -110,11 +111,77 @@
 
     
 
-    var ICON_AT = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">' +
-        '<circle cx="12" cy="12" r="4.1"/><path d="M16.1 12v1.4a2.5 2.5 0 0 0 5 0V12a9.1 9.1 0 1 0-3.4 7.1"/></svg>';
-    var ICON_IMG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
-        '<rect x="3.4" y="4.6" width="17.2" height="14.8" rx="3.4"/><circle cx="9" cy="10" r="1.6" fill="currentColor" stroke="none"/>' +
-        '<path d="M4.6 17.4 9.8 13l3.3 3 2.5-2.2 3.8 3.6"/></svg>';
+    var ICON_CHAT = '<svg slot="icon" viewBox="0 -960 960 960" width="24" height="24" aria-hidden="true">' +
+        '<path fill="currentColor" d="M280-240q-17 0-28.5-11.5T240-280v-80h520v-360h80q17 0 28.5 11.5T880-680v503q0 27-24.5 37.5T812-148l-92-92H280Zm-40-200-92 92q-19 19-43.5 8.5T80-377v-463q0-17 11.5-28.5T120-880h520q17 0 28.5 11.5T680-840v360q0 17-11.5 28.5T640-440H240Z"/></svg>';
+    var ICON_AT = '<svg viewBox="0 -960 960 960" width="20" height="20" aria-hidden="true">' +
+        '<path fill="currentColor" d="M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480v58q0 59-40.5 100.5T740-280q-35 0-66-15t-52-43q-29 29-65.5 43.5T480-280q-83 0-141.5-58.5T280-480q0-83 58.5-141.5T480-680q83 0 141.5 58.5T680-480v58q0 26 17 44t43 18q26 0 43-18t17-44v-58q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93h160q17 0 28.5 11.5T680-120q0 17-11.5 28.5T640-80H480Zm0-280q50 0 85-35t35-85q0-50-35-85t-85-35q-50 0-85 35t-35 85q0 50 35 85t85 35Z"/></svg>';
+    var ICON_IMG = '<svg viewBox="0 -960 960 960" width="20" height="20" aria-hidden="true">' +
+        '<path fill="currentColor" d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm0 0v-560 560Zm80-80h400q12 0 18-11t-2-21L586-459q-6-8-16-8t-16 8L450-320l-74-99q-6-8-16-8t-16 8l-80 107q-8 10-2 21t18 11Zm60-280q25 0 42.5-17.5T400-620q0-25-17.5-42.5T340-680q-25 0-42.5 17.5T280-620q0 25 17.5 42.5T340-560Z"/></svg>';
+    var ICON_SHOT = '<svg viewBox="0 -960 960 960" width="20" height="20" aria-hidden="true">' +
+        '<path fill="currentColor" d="M200-120q-33 0-56.5-23.5T120-200v-120q0-17 11.5-28.5T160-360q17 0 28.5 11.5T200-320v120h120q17 0 28.5 11.5T360-160q0 17-11.5 28.5T320-120H200Zm560 0H640q-17 0-28.5-11.5T600-160q0-17 11.5-28.5T640-200h120v-120q0-17 11.5-28.5T800-360q17 0 28.5 11.5T840-320v120q0 33-23.5 56.5T760-120ZM120-640v-120q0-33 23.5-56.5T200-840h120q17 0 28.5 11.5T360-800q0 17-11.5 28.5T320-760H200v120q0 17-11.5 28.5T160-600q-17 0-28.5-11.5T120-640Zm640 0v-120H640q-17 0-28.5-11.5T600-800q0-17 11.5-28.5T640-840h120q33 0 56.5 23.5T840-760v120q0 17-11.5 28.5T800-600q-17 0-28.5-11.5T760-640Z"/></svg>';
+    var ICON_SEND = '<svg viewBox="0 -960 960 960" width="22" height="22" aria-hidden="true">' +
+        '<path fill="currentColor" d="M176-183q-20 8-38-3.5T120-220v-180l320-80-320-80v-180q0-22 18-33.5t38-3.5l616 260q25 11 25 37t-25 37L176-183Z"/></svg>';
+    var ICON_CHECK = '<svg viewBox="0 -960 960 960" width="14" height="14" aria-hidden="true">' +
+        '<path fill="currentColor" d="m382-354 339-339q12-12 28-12t28 12q12 12 12 28.5T777-636L410-268q-12 12-28 12t-28-12L182-440q-12-12-11.5-28.5T183-497q12-12 28.5-12t28.5 12l142 143Z"/></svg>';
+    var ICON_UP = '<svg viewBox="0 -960 960 960" width="14" height="14" aria-hidden="true">' +
+        '<path fill="currentColor" d="M440-647 244-451q-12 12-28 11.5T188-452q-11-12-11.5-28t11.5-28l264-264q6-6 13-8.5t15-2.5q8 0 15 2.5t13 8.5l264 264q11 11 11 27.5T772-452q-12 12-28.5 12T715-452L520-647v447q0 17-11.5 28.5T480-160q-17 0-28.5-11.5T440-200v-447Z"/></svg>';
+
+    function iconButton(id, title, html) {
+        var b = document.createElement('md-icon-button');
+        b.id = id;
+        b.className = 'cmc-icon-btn';
+        b.title = title;
+        b.setAttribute('aria-label', title);
+        b.innerHTML = html;
+        return b;
+    }
+
+    function buildShotLayer() {
+        var layer = el('div', 'cmc-shot-layer cmc-shot-empty cmc-hidden');
+        layer.id = 'cmc-shot-layer';
+        var hint = el('div', 'cmc-shot-hint', '拖动框选截图区域 · Esc 取消');
+        hint.id = 'cmc-shot-hint';
+        var rectEl = el('div', 'cmc-shot-rect');
+        rectEl.id = 'cmc-shot-rect';
+        rectEl.style.display = 'none';
+        var sizeEl = el('div', 'cmc-shot-size', '');
+        sizeEl.id = 'cmc-shot-size';
+        sizeEl.style.display = 'none';
+        var bar = el('div', 'cmc-shot-bar cmc-hidden');
+        bar.id = 'cmc-shot-bar';
+
+        function numField(id, label) {
+            var f = document.createElement('md-outlined-text-field');
+            f.id = id;
+            f.className = 'cmc-crop-field';
+            f.label = label;
+            f.setAttribute('inputmode', 'numeric');
+            return f;
+        }
+        var cropW = numField('cmc-crop-w', '宽');
+        var cropH = numField('cmc-crop-h', '高');
+        var cancel = document.createElement('md-text-button');
+        cancel.id = 'cmc-crop-cancel';
+        cancel.className = 'cmc-crop-cancel';
+        cancel.textContent = '取消';
+        var ok = document.createElement('md-filled-button');
+        ok.id = 'cmc-crop-ok';
+        ok.className = 'cmc-crop-ok';
+        ok.textContent = '截取';
+        bar.appendChild(cropW);
+        bar.appendChild(cropH);
+        bar.appendChild(cancel);
+        bar.appendChild(ok);
+
+        layer.appendChild(hint);
+        layer.appendChild(rectEl);
+        layer.appendChild(sizeEl);
+        layer.appendChild(bar);
+
+        shotNodes = { layer: layer, hint: hint, rect: rectEl, size: sizeEl, bar: bar,
+            cropW: cropW, cropH: cropH, cancel: cancel, ok: ok };
+        return layer;
+    }
 
     function build() {
         if (document.getElementById('cmc-root')) return;
@@ -132,11 +199,14 @@
         dot.id = 'cmc-dot';
         title.appendChild(dot);
         title.appendChild(el('span', 'cmc-title-txt', 'Kitten4 协作聊天'));
-        var me = el('span', 'cmc-me', '协作成员');
-        me.id = 'cmc-me';
-        me.title = '我的协作身份';
-        title.appendChild(me);
         head.appendChild(title);
+
+        var me = document.createElement('md-assist-chip');
+        me.id = 'cmc-me';
+        me.className = 'cmc-me';
+        me.label = '协作成员';
+        me.title = '我的协作身份';
+        head.appendChild(me);
         panel.appendChild(head);
 
         var bar = el('div', 'cmc-bar', '等待协作连接…');
@@ -145,34 +215,31 @@
 
         var list = el('div', 'cmc-list');
         list.id = 'cmc-list';
-        
         var empty = el('div', 'cmc-empty');
         empty.id = 'cmc-empty';
         empty.appendChild(el('div', 'cmc-empty-t', '还没有消息'));
         list.appendChild(empty);
         panel.appendChild(list);
 
-        
         var preview = el('div', 'cmc-preview cmc-hidden');
         preview.id = 'cmc-preview';
         var previewStrip = el('div', 'cmc-preview-strip');
         previewStrip.id = 'cmc-preview-strip';
         var previewMeta = el('div', 'cmc-preview-meta');
         previewMeta.id = 'cmc-preview-meta';
-        var previewX = el('button', 'cmc-preview-x', '×');
-        previewX.title = '全部取消';
-        previewX.type = 'button';
+        var previewX = document.createElement('md-text-button');
+        previewX.className = 'cmc-preview-x';
+        previewX.textContent = '清空';
+        previewX.title = '清空待发图片';
         preview.appendChild(previewStrip);
         preview.appendChild(previewMeta);
         preview.appendChild(previewX);
         panel.appendChild(preview);
 
-        
         var menu = el('div', 'cmc-mention cmc-hidden');
         menu.id = 'cmc-mention';
         panel.appendChild(menu);
 
-        
         var jump = el('button', 'cmc-jump cmc-hidden');
         jump.id = 'cmc-jump';
         jump.type = 'button';
@@ -182,38 +249,31 @@
         jumpTxt.id = 'cmc-jump-txt';
         jump.appendChild(jumpTxt);
         var jumpGo = el('span', 'cmc-jump-go');
-        jumpGo.innerHTML =
-            '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" ' +
-            'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-            '<path d="M12 19.5V5M5.2 11.6 12 4.8l6.8 6.8"/></svg>';
+        jumpGo.innerHTML = ICON_UP;
         jump.appendChild(jumpGo);
         panel.appendChild(jump);
 
         var inputArea = el('div', 'cmc-input-area');
+        var atBtn = iconButton('cmc-at', '提及成员', ICON_AT);
+        var imgBtn = iconButton('cmc-img', '发送图片', ICON_IMG);
+        var shotBtn = iconButton('cmc-shot', '自定义大小截图', ICON_SHOT);
 
-        var atBtn = el('button', 'cmc-icon-btn');
-        atBtn.id = 'cmc-at';
-        atBtn.type = 'button';
-        atBtn.title = '提及成员';
-        atBtn.innerHTML = ICON_AT;
-
-        var imgBtn = el('button', 'cmc-icon-btn');
-        imgBtn.id = 'cmc-img';
-        imgBtn.type = 'button';
-        imgBtn.title = '发送图片';
-        imgBtn.innerHTML = ICON_IMG;
-
-        var input = document.createElement('input');
-        input.type = 'text';
+        var input = document.createElement('md-outlined-text-field');
         input.id = 'cmc-input';
-        input.maxLength = 300;
-        input.placeholder = '说点什么…';
+        input.className = 'cmc-input';
+        input.placeholder = '发消息';
+        input.setAttribute('aria-label', '消息内容');
 
-        var sendBtn = el('button', 'cmc-send', '发送');
+        var sendBtn = document.createElement('md-filled-icon-button');
         sendBtn.id = 'cmc-send';
+        sendBtn.className = 'cmc-send';
+        sendBtn.title = '发送';
+        sendBtn.setAttribute('aria-label', '发送');
+        sendBtn.innerHTML = ICON_SEND;
 
         inputArea.appendChild(atBtn);
         inputArea.appendChild(imgBtn);
+        inputArea.appendChild(shotBtn);
         inputArea.appendChild(input);
         inputArea.appendChild(sendBtn);
         panel.appendChild(inputArea);
@@ -226,46 +286,19 @@
         file.className = 'cmc-file';
         panel.appendChild(file);
 
-        var btn = el('div', 'cmc-btn');
+        var fabWrap = el('div', 'cmc-fab-wrap');
+        var btn = document.createElement('md-fab');
         btn.id = 'cmc-btn';
+        btn.className = 'cmc-btn';
         btn.title = 'Kitten4 协作聊天';
-        btn.setAttribute('role', 'button');
+        btn.setAttribute('aria-label', 'Kitten4 协作聊天');
         btn.setAttribute('aria-expanded', 'false');
-
-        var icon = el('span', 'cmc-btn-icon');
-        icon.innerHTML =
-            '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">' +
-            '<path d="M12 4.2c-4.4 0-8 2.9-8 6.5 0 2 1.1 3.9 2.9 5.1l-.7 2.9c-.1.4.3.6.6.4l3-1.6c.7.2 1.4.3 2.2.3 4.4 0 8-2.9 8-6.5s-3.6-6.6-8-6.6z" ' +
-            'fill="currentColor" opacity=".9"/>' +
-            '<circle cx="8.9" cy="10.7" r="1" fill="#fff" opacity=".92"/>' +
-            '<circle cx="12" cy="10.7" r="1" fill="#fff" opacity=".92"/>' +
-            '<circle cx="15.1" cy="10.7" r="1" fill="#fff" opacity=".92"/></svg>';
-        var chevron = el('span', 'cmc-btn-chevron');
-        chevron.innerHTML =
-            '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">' +
-            '<path d="M6.5 9.5 12 15l5.5-5.5" fill="none" stroke="currentColor" stroke-width="2" ' +
-            'stroke-linecap="round" stroke-linejoin="round"/></svg>';
-        btn.appendChild(icon);
-        btn.appendChild(chevron);
+        btn.innerHTML = ICON_CHAT;
 
         var badge = el('span', 'cmc-badge cmc-hidden');
         badge.id = 'cmc-badge';
-        btn.appendChild(badge);
-
-        var tip = el('div', 'cmc-refresh-tip cmc-hidden');
-        tip.id = 'cmc-refresh-tip';
-        var tipText = el('span', 'cmc-refresh-tip-text', '刷新页面后启用聊天');
-        tipText.id = 'cmc-refresh-tip-text';
-        var tipBtn = el('button', 'cmc-refresh-tip-btn', '刷新页面');
-        tipBtn.id = 'cmc-refresh-tip-btn';
-        tipBtn.type = 'button';
-        var tipClose = el('button', 'cmc-refresh-tip-close', '×');
-        tipClose.id = 'cmc-refresh-tip-close';
-        tipClose.type = 'button';
-        tipClose.title = '知道了';
-        tip.appendChild(tipText);
-        tip.appendChild(tipBtn);
-        tip.appendChild(tipClose);
+        fabWrap.appendChild(btn);
+        fabWrap.appendChild(badge);
 
         var lightbox = el('div', 'cmc-lightbox cmc-hidden');
         lightbox.id = 'cmc-lightbox';
@@ -274,33 +307,31 @@
         bigImg.id = 'cmc-lightbox-img';
         var bigMeta = el('div', 'cmc-lightbox-meta', '');
         bigMeta.id = 'cmc-lightbox-meta';
-        var bigClose = el('button', 'cmc-lightbox-close', '×');
-        bigClose.id = 'cmc-lightbox-close';
-        bigClose.type = 'button';
-        bigClose.title = '关闭（Esc）';
         lightbox.appendChild(bigImg);
         lightbox.appendChild(bigMeta);
-        lightbox.appendChild(bigClose);
+
+        var layer = buildShotLayer();
 
         root.appendChild(panel);
-        root.appendChild(btn);
-        root.appendChild(tip);
+        root.appendChild(fabWrap);
         root.appendChild(lightbox);
         document.documentElement.appendChild(root);
+        document.documentElement.appendChild(layer);
 
         nodes = {
             root: root, panel: panel, list: list, input: input, sendBtn: sendBtn,
-            bar: bar, dot: dot, me: me, btn: btn, badge: badge, icon: icon, chevron: chevron,
+            bar: bar, dot: dot, me: me, btn: btn, badge: badge,
             preview: preview, previewStrip: previewStrip, previewMeta: previewMeta, previewX: previewX,
-            menu: menu, atBtn: atBtn, imgBtn: imgBtn, file: file,
+            menu: menu, atBtn: atBtn, imgBtn: imgBtn, shotBtn: shotBtn, file: file,
             empty: empty,
             jump: jump, jumpTxt: jumpTxt,
-            tip: tip, tipText: tipText, tipBtn: tipBtn, tipClose: tipClose,
-            lightbox: lightbox, bigImg: bigImg, bigMeta: bigMeta, bigClose: bigClose
+            lightbox: lightbox, bigImg: bigImg, bigMeta: bigMeta,
+            shotLayer: layer, shotHint: shotNodes.hint, shotRect: shotNodes.rect, shotSize: shotNodes.size,
+            shotBar: shotNodes.bar, cropW: shotNodes.cropW, cropH: shotNodes.cropH,
+            cropCancel: shotNodes.cancel, cropOk: shotNodes.ok
         };
         bind();
         loadPos();
-        maybeShowReloadTip();
         renderStatus();
         renderList();
         renderIdentity();
@@ -311,13 +342,13 @@
             if (suppressClick) { suppressClick = false; return; }   
             var dbg = window.__cmUiDebug;
             if (dbg) { dbg.clicks++; dbg.lastClickConnected = !!st.connected; dbg.lastClickOpen = open; }
-            if (!st.connected) return;
+            if (!st.connected && !st.collab) return;
             setOpen(!open);
         });
         nodes.btn.addEventListener('keydown', function (e) {
             if (e.key !== 'Enter' && e.key !== ' ') return;
             e.preventDefault();
-            if (st.connected) setOpen(!open);
+            if (st.connected || st.collab) setOpen(!open);
         });
 
         
@@ -338,24 +369,36 @@
             insertAt();
         });
         nodes.imgBtn.addEventListener('click', function () { nodes.file.click(); });
+        nodes.shotBtn.addEventListener('click', openShotLayer);
         nodes.file.addEventListener('change', function () {
             var picked = nodes.file.files ? Array.prototype.slice.call(nodes.file.files) : [];
-            nodes.file.value = '';          
+            nodes.file.value = '';
             if (picked.length) addImages(picked);
         });
         nodes.previewX.addEventListener('click', clearImage);
-        function closeLightbox() {
-            nodes.lightbox.classList.add('cmc-hidden');
-            nodes.bigImg.removeAttribute('src');
-            nodes.bigMeta.textContent = '';
-        }
-        nodes.lightbox.addEventListener('click', closeLightbox);
+        nodes.bigImg.addEventListener('load', updateBigMeta);
         nodes.bigImg.addEventListener('click', function (e) { e.stopPropagation(); });
         nodes.bigMeta.addEventListener('click', function (e) { e.stopPropagation(); });
-        nodes.bigClose.addEventListener('click', function (e) { e.stopPropagation(); closeLightbox(); });
+        nodes.lightbox.addEventListener('click', closeLightbox);
+        nodes.lightbox.addEventListener('wheel', onLightboxWheel, { passive: false });
+        nodes.bigImg.addEventListener('pointerdown', onPanStart);
+        nodes.bigImg.addEventListener('pointermove', onPanMove);
+        nodes.bigImg.addEventListener('pointerup', onPanEnd);
+        nodes.bigImg.addEventListener('pointercancel', onPanEnd);
         document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape' && !nodes.lightbox.classList.contains('cmc-hidden')) closeLightbox();
+            if (e.key !== 'Escape') return;
+            if (!nodes.lightbox.classList.contains('cmc-hidden')) { closeLightbox(); return; }
+            if (shot.active) closeShotLayer();
         });
+
+        nodes.shotLayer.addEventListener('pointerdown', onShotDown);
+        nodes.shotLayer.addEventListener('pointermove', onShotMove);
+        nodes.shotLayer.addEventListener('pointerup', onShotUp);
+        nodes.shotLayer.addEventListener('pointercancel', onShotUp);
+        nodes.cropW.addEventListener('input', applyCropFields);
+        nodes.cropH.addEventListener('input', applyCropFields);
+        nodes.cropCancel.addEventListener('click', closeShotLayer);
+        nodes.cropOk.addEventListener('click', confirmShot);
 
         
         nodes.panel.addEventListener('mousedown', function (e) {
@@ -376,46 +419,7 @@
             updateAtJump();
         });
 
-        nodes.tipBtn.addEventListener('click', function () {
-            try { if (chrome && chrome.storage && chrome.storage.local) chrome.storage.local.remove('cmcNeedReloadAt'); } catch (e) {}
-            location.reload();
-        });
-        nodes.tipClose.addEventListener('click', function () {
-            nodes.tip.classList.add('cmc-hidden');
-            nodes.root.classList.remove('cmc-need-reload');
-        });
-
         window.addEventListener('message', onMessage);
-    }
-
-    function maybeShowReloadTip() {
-        if (!nodes.tip) return;
-        try {
-            if (!chrome || !chrome.storage || !chrome.storage.local) return;
-        } catch (e) { return; }
-        chrome.storage.local.get('cmcNeedReloadAt', function (data) {
-            var t = data && data.cmcNeedReloadAt;
-            if (typeof t !== 'number') return;
-            var origin = (window.performance && performance.timeOrigin) ? performance.timeOrigin : Date.now();
-            if (origin >= t) return;
-            nodes.tip.classList.remove('cmc-hidden');
-            nodes.root.classList.add('cmc-need-reload');
-            placeTip();
-        });
-    }
-
-    function placeTip() {
-        if (!nodes.tip || nodes.tip.classList.contains('cmc-hidden')) return;
-        var v = viewport(), s = ballSize();
-        var x = pos ? pos.x : 0, y = pos ? pos.y : 0;
-        var tw = nodes.tip.offsetWidth || 280;
-        var th = nodes.tip.offsetHeight || 44;
-        var toRight = (x + s / 2) > v.w / 2;
-        var down = (y - th - 58) < 8;
-        nodes.tip.classList.toggle('cmc-tip-right', toRight);
-        nodes.tip.classList.toggle('cmc-tip-down', down);
-        var room = toRight ? x + s - 8 : v.w - x - 8;
-        nodes.tip.style.maxWidth = Math.max(180, Math.min(300, room)) + 'px';
     }
 
     function viewport() {
@@ -423,7 +427,7 @@
                  h: window.innerHeight || document.documentElement.clientHeight || 640 };
     }
     function ballSize() {
-        return (nodes.btn && nodes.btn.offsetWidth) || 44;
+        return (nodes.btn && nodes.btn.offsetWidth) || 48;
     }
     function clampPos(x, y) {
         var v = viewport(), s = ballSize(), m = 10;
@@ -446,14 +450,13 @@
         nodes.root.style.top = Math.round(pos.y) + 'px';
         nodes.root.style.bottom = 'auto';
         placePanel();
-        placeTip();
     }
 
     
     function placePanel() {
         if (!nodes.panel) return;
         var v = viewport(), s = ballSize();
-        var ph = (nodes.panel.offsetHeight || 412);
+        var ph = (nodes.panel.offsetHeight || 440);
         var x = pos ? pos.x : 0, y = pos ? pos.y : 0;
 
         var toRight = (x + s / 2) > v.w / 2;
@@ -560,33 +563,321 @@
         renderPreview();
     }
 
-    
+    var zoom = { s: 1, x: 0, y: 0 };
+    var pan = null;
+    var capturing = false;
+    var shotSeq = 0;
+    var shotWait = {};
+
+    function resetZoom() {
+        zoom.s = 1;
+        zoom.x = 0;
+        zoom.y = 0;
+        pan = null;
+        if (!nodes.bigImg) return;
+        nodes.bigImg.style.transform = '';
+        nodes.bigImg.style.cursor = '';
+    }
+
+    function applyZoom() {
+        if (!nodes.bigImg) return;
+        nodes.bigImg.style.transform = 'translate3d(' + zoom.x.toFixed(2) + 'px,' + zoom.y.toFixed(2) + 'px,0) scale(' + zoom.s.toFixed(4) + ')';
+        nodes.bigImg.style.cursor = pan ? 'grabbing' : (zoom.s > 1.001 ? 'grab' : 'zoom-in');
+    }
+
+    function clampZoomPan() {
+        var img = nodes.bigImg;
+        if (!img || !img.offsetWidth || !img.offsetHeight) return;
+        var maxX = Math.max(0, (img.offsetWidth * zoom.s - img.offsetWidth) / 2);
+        var maxY = Math.max(0, (img.offsetHeight * zoom.s - img.offsetHeight) / 2);
+        zoom.x = Math.max(-maxX, Math.min(maxX, zoom.x));
+        zoom.y = Math.max(-maxY, Math.min(maxY, zoom.y));
+    }
+
+    function updateBigMeta() {
+        if (!nodes.bigMeta || !nodes.bigImg) return;
+        var w = nodes.bigImg.naturalWidth || 0;
+        var h = nodes.bigImg.naturalHeight || 0;
+        nodes.bigMeta.textContent = (w && h ? (w + ' × ' + h + ' · ') : '') + '滚轮缩放 · 点击空白处关闭';
+    }
+
+    function openLightbox(u) {
+        resetZoom();
+        nodes.bigImg.src = u;
+        updateBigMeta();
+        nodes.lightbox.classList.remove('cmc-hidden');
+    }
+
+    function closeLightbox() {
+        if (!nodes.lightbox) return;
+        nodes.lightbox.classList.add('cmc-hidden');
+        nodes.bigImg.removeAttribute('src');
+        nodes.bigMeta.textContent = '';
+        resetZoom();
+    }
+
+    function onLightboxWheel(e) {
+        if (nodes.lightbox.classList.contains('cmc-hidden')) return;
+        e.preventDefault();
+        var img = nodes.bigImg;
+        var rect = img.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        var dy = e.deltaY;
+        if (e.deltaMode === 1) dy *= 16;
+        else if (e.deltaMode === 2) dy *= rect.height;
+        var factor = Math.exp(-dy * 0.0015);
+        var ns = Math.max(1, Math.min(8, zoom.s * factor));
+        if (Math.abs(ns - zoom.s) < 0.0001) return;
+        var ratio = ns / zoom.s;
+        var cx = rect.left + rect.width / 2;
+        var cy = rect.top + rect.height / 2;
+        zoom.x += (e.clientX - cx) * (1 - ratio);
+        zoom.y += (e.clientY - cy) * (1 - ratio);
+        zoom.s = ns;
+        if (zoom.s <= 1.0001) { zoom.s = 1; zoom.x = 0; zoom.y = 0; }
+        clampZoomPan();
+        applyZoom();
+    }
+
+    function onPanStart(e) {
+        if (zoom.s <= 1) return;
+        e.preventDefault();
+        pan = { px: e.clientX, py: e.clientY, x: zoom.x, y: zoom.y, id: e.pointerId };
+        try { nodes.bigImg.setPointerCapture(e.pointerId); } catch (err) {}
+        applyZoom();
+    }
+
+    function onPanMove(e) {
+        if (!pan) return;
+        zoom.x = pan.x + (e.clientX - pan.px);
+        zoom.y = pan.y + (e.clientY - pan.py);
+        clampZoomPan();
+        applyZoom();
+    }
+
+    function onPanEnd() {
+        if (!pan) return;
+        try { nodes.bigImg.releasePointerCapture(pan.id); } catch (err) {}
+        pan = null;
+        applyZoom();
+    }
+
+    function imageFromUrl(url, cb) {
+        var img = new Image();
+        img.onerror = function () { cb(null, '这张图读不出来'); };
+        img.onload = function () {
+            var out = encodeImage(img);
+            if (!out) { cb(null, '这张图处理失败，换一张试试'); return; }
+            cb(out);
+        };
+        img.src = url;
+    }
+
     function readImage(file, cb) {
         var fr = new FileReader();
         fr.onerror = function () { cb(null, '这张图读不出来'); };
-        fr.onload = function () {
-            var img = new Image();
-            img.onerror = function () { cb(null, '这张图读不出来'); };
-            img.onload = function () {
-                var out = encodeImage(img);
-                if (!out) { cb(null, '这张图压不小，换一张试试'); return; }
-                cb(out);
-            };
-            img.src = fr.result;
-        };
+        fr.onload = function () { imageFromUrl(fr.result, cb); };
         fr.readAsDataURL(file);
     }
 
-    
+    function openShotLayer() {
+        if (capturing || shot.active || !nodes.shotLayer) return;
+        shot.active = true;
+        shot.drag = null;
+        shot.rect = null;
+        nodes.cropW.value = '';
+        nodes.cropH.value = '';
+        paintCrop(true);
+        nodes.shotLayer.classList.remove('cmc-hidden', 'cmc-shot-hide');
+        nodes.shotLayer.classList.add('cmc-shot-empty');
+        nodes.root.classList.add('cmc-capturing');
+    }
 
+    function closeShotLayer() {
+        if (!nodes.shotLayer) return;
+        shot.active = false;
+        shot.drag = null;
+        shot.rect = null;
+        nodes.shotLayer.classList.add('cmc-hidden');
+        nodes.shotLayer.classList.remove('cmc-shot-hide', 'cmc-shot-empty');
+        nodes.root.classList.remove('cmc-capturing');
+    }
 
+    function clampCrop(r) {
+        var v = viewport();
+        var x = Math.max(0, Math.min(v.w - 1, Math.round(r.x)));
+        var y = Math.max(0, Math.min(v.h - 1, Math.round(r.y)));
+        var w = Math.max(1, Math.min(v.w - x, Math.round(r.w)));
+        var h = Math.max(1, Math.min(v.h - y, Math.round(r.h)));
+        return { x: x, y: y, w: w, h: h };
+    }
 
+    function paintCrop(live) {
+        var r = shot.rect;
+        if (!r) {
+            nodes.shotRect.style.display = 'none';
+            nodes.shotSize.style.display = 'none';
+            nodes.shotBar.classList.add('cmc-hidden');
+            if (shot.active) nodes.shotLayer.classList.add('cmc-shot-empty');
+            return;
+        }
+        nodes.shotLayer.classList.remove('cmc-shot-empty');
+        nodes.shotRect.style.display = 'block';
+        nodes.shotRect.style.left = r.x + 'px';
+        nodes.shotRect.style.top = r.y + 'px';
+        nodes.shotRect.style.width = r.w + 'px';
+        nodes.shotRect.style.height = r.h + 'px';
+        nodes.shotSize.style.display = 'block';
+        nodes.shotSize.textContent = r.w + ' × ' + r.h;
+        var v = viewport();
+        var sx = Math.min(v.w - 100, Math.max(4, r.x));
+        var sy = r.y + r.h + 8;
+        if (sy + 28 > v.h - 12) sy = Math.max(8, r.y - 32);
+        nodes.shotSize.style.left = sx + 'px';
+        nodes.shotSize.style.top = sy + 'px';
+        nodes.shotBar.classList.remove('cmc-hidden');
+        if (!live) {
+            nodes.cropW.value = String(r.w);
+            nodes.cropH.value = String(r.h);
+        }
+    }
+
+    function shotPoint(e) {
+        var v = viewport();
+        return {
+            x: Math.max(0, Math.min(v.w, e.clientX)),
+            y: Math.max(0, Math.min(v.h, e.clientY))
+        };
+    }
+
+    function onShotDown(e) {
+        if (!shot.active) return;
+        if (e.button !== undefined && e.button !== 0) return;
+        if (nodes.shotBar.contains(e.target)) return;
+        e.preventDefault();
+        var p = shotPoint(e);
+        shot.drag = { x: p.x, y: p.y };
+        shot.rect = null;
+        paintCrop(true);
+        try { nodes.shotLayer.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+
+    function onShotMove(e) {
+        if (!shot.active || !shot.drag) return;
+        var p = shotPoint(e);
+        var d = shot.drag;
+        if (Math.abs(p.x - d.x) < 2 && Math.abs(p.y - d.y) < 2) return;
+        shot.rect = clampCrop({
+            x: Math.min(d.x, p.x), y: Math.min(d.y, p.y),
+            w: Math.abs(p.x - d.x), h: Math.abs(p.y - d.y)
+        });
+        paintCrop(true);
+    }
+
+    function onShotUp(e) {
+        if (!shot.active || !shot.drag) return;
+        shot.drag = null;
+        try { nodes.shotLayer.releasePointerCapture(e.pointerId); } catch (err) {}
+        if (!shot.rect || shot.rect.w < 8 || shot.rect.h < 8) {
+            shot.rect = null;
+            paintCrop(false);
+            return;
+        }
+        paintCrop(false);
+    }
+
+    function applyCropFields() {
+        if (!shot.active || !shot.rect) return;
+        var v = viewport();
+        var rawW = parseInt(String(nodes.cropW.value || '').replace(/[^\d]/g, ''), 10);
+        var rawH = parseInt(String(nodes.cropH.value || '').replace(/[^\d]/g, ''), 10);
+        if (!(rawW > 0) && !(rawH > 0)) return;
+        var w = rawW > 0 ? rawW : shot.rect.w;
+        var h = rawH > 0 ? rawH : shot.rect.h;
+        var maxW = v.w - shot.rect.x, maxH = v.h - shot.rect.y;
+        if (w > maxW) { w = maxW; nodes.cropW.value = String(w); }
+        if (h > maxH) { h = maxH; nodes.cropH.value = String(h); }
+        w = Math.max(16, w);
+        h = Math.max(16, h);
+        shot.rect = { x: shot.rect.x, y: shot.rect.y, w: Math.round(w), h: Math.round(h) };
+        paintCrop(true);
+        nodes.shotSize.textContent = shot.rect.w + ' × ' + shot.rect.h;
+    }
+
+    function cropShotData(dataUrl, r, cb) {
+        var img = new Image();
+        img.onerror = function () { cb(null, '截图处理失败'); };
+        img.onload = function () {
+            try {
+                var v = viewport();
+                var kx = img.naturalWidth / Math.max(1, v.w);
+                var ky = img.naturalHeight / Math.max(1, v.h);
+                var sx = Math.max(0, Math.round(r.x * kx));
+                var sy = Math.max(0, Math.round(r.y * ky));
+                var sw = Math.max(1, Math.min(img.naturalWidth - sx, Math.round(r.w * kx)));
+                var sh = Math.max(1, Math.min(img.naturalHeight - sy, Math.round(r.h * ky)));
+                var cv = document.createElement('canvas');
+                cv.width = sw;
+                cv.height = sh;
+                cv.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+                imageFromUrl(cv.toDataURL('image/png'), cb);
+            } catch (e) {
+                cb(null, '截图处理失败');
+            }
+        };
+        img.src = dataUrl;
+    }
+
+    function confirmShot() {
+        if (!shot.active || capturing || !shot.rect) return;
+        var r = { x: shot.rect.x, y: shot.rect.y, w: shot.rect.w, h: shot.rect.h };
+        if (r.w < 8 || r.h < 8) return;
+        shot.active = false;
+        shot.drag = null;
+        capturing = true;
+        nodes.shotLayer.classList.add('cmc-shot-hide');
+        var finished = false;
+        var finish = function (res, errText) {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timer);
+            capturing = false;
+            nodes.shotLayer.classList.add('cmc-hidden');
+            nodes.shotLayer.classList.remove('cmc-shot-hide', 'cmc-shot-empty');
+            nodes.root.classList.remove('cmc-capturing');
+            if (errText || !res || !res.ok || !res.dataUrl) {
+                sys(errText || (res && res.error) || '截图失败', 'bad');
+                return;
+            }
+            if (pendingImgs.length >= MAX_IMGS) {
+                sys('一次最多 ' + MAX_IMGS + ' 张，先发掉一些吧', 'bad');
+                return;
+            }
+            cropShotData(res.dataUrl, r, function (item, why) {
+                if (!item) { sys(why || '截图处理失败', 'bad'); return; }
+                pendingImgs.push(item);
+                window.__cmUiDebug.lastShot = { w: item.w, h: item.h };
+                renderPreview(true);
+                if (open) nodes.list.scrollTop = nodes.list.scrollHeight;
+            });
+        };
+        var id = ++shotSeq;
+        shotWait[id] = finish;
+        var timer = setTimeout(function () { delete shotWait[id]; finish(null, '截图超时，请重试'); }, 6000);
+        setTimeout(function () {
+            if (!shotWait[id]) return;
+            try {
+                window.postMessage({ type: 'CM_SHOT_REQ', id: id }, '*');
+            } catch (e) {
+                delete shotWait[id];
+                finish(null, '截图失败：' + (e.message || e));
+            }
+        }, 100);
+    }
 
     var IMG_MAX_W = 1920;
     var IMG_MAX_H = 1080;
-    var IMG_BUDGET = 165000;
-    var IMG_HARD = 185000;
-    var IMG_MIN = 480;
+    var IMG_JPEG_Q = 0.92;
 
     function hasAlpha(cv) {
         try {
@@ -599,54 +890,22 @@
     function encodeImage(img) {
         var w = img.width, h = img.height;
         if (!w || !h) return null;
-
-        var capW = IMG_MAX_W, capH = IMG_MAX_H;
-        var alpha = false, first = true;
-        for (var round = 0; round < 10; round++) {
-            var scale = Math.min(1, capW / w, capH / h);
+        try {
+            var scale = Math.min(1, IMG_MAX_W / w, IMG_MAX_H / h);
             var cw = Math.max(1, Math.round(w * scale));
             var ch = Math.max(1, Math.round(h * scale));
             var cv = document.createElement('canvas');
-            cv.width = cw; cv.height = ch;
+            cv.width = cw;
+            cv.height = ch;
             cv.getContext('2d').drawImage(img, 0, 0, cw, ch);
-            if (first) { alpha = hasAlpha(cv); first = false; }
-
-            var url = alpha ? encodeAlpha(cv) : encodeJpeg(cv);
-            if (url && url.length <= IMG_HARD) {
-                return { url: url, w: cw, h: ch, alpha: alpha,
-                    kb: Math.max(1, Math.round(url.length / 1024)) };
-            }
-            if (cw <= IMG_MIN && ch <= IMG_MIN) break;
-            capW = Math.max(IMG_MIN, Math.round(capW * 0.84));
-            capH = Math.max(IMG_MIN, Math.round(capH * 0.84));
+            var alpha = hasAlpha(cv);
+            var url = alpha ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', IMG_JPEG_Q);
+            if (!url) return null;
+            return { url: url, w: cw, h: ch, alpha: alpha,
+                kb: Math.max(1, Math.round(url.length / 1024)) };
+        } catch (e) {
+            return null;
         }
-        return null;
-    }
-
-    
-    function encodeJpeg(cv) {
-        var q = 0.82, url = cv.toDataURL('image/jpeg', q);
-        while (url.length > IMG_BUDGET && q > 0.34) {
-            q -= 0.06;
-            url = cv.toDataURL('image/jpeg', q);
-        }
-        return url;
-    }
-
-    
-    function encodeAlpha(cv) {
-        var best = cv.toDataURL('image/png');
-        if (best.length <= IMG_BUDGET) return best;
-
-        for (var q = 0.94; q >= 0.5; q -= 0.06) {
-            var webp;
-            try { webp = cv.toDataURL('image/webp', q); } catch (e) { break; }
-            
-            if (!webp || webp.indexOf('data:image/webp') !== 0) break;
-            if (webp.length < best.length) best = webp;
-            if (best.length <= IMG_BUDGET) break;
-        }
-        return best;
     }
 
     function renderPreview(stickEnd) {
@@ -662,22 +921,12 @@
         }
         hideJump();   
 
-        pendingImgs.forEach(function (it, idx) {
+        pendingImgs.forEach(function (it) {
             var box = el('div', 'cmc-thumb');
             var im = document.createElement('img');
             im.src = it.url;
             im.alt = '';
             box.appendChild(im);
-            var del = el('button', 'cmc-thumb-x', '×');
-            del.type = 'button';
-            del.title = '移掉这张';
-            del.addEventListener('click', function (e) {
-                e.preventDefault();
-                e.stopPropagation();
-                pendingImgs.splice(idx, 1);
-                renderPreview();
-            });
-            box.appendChild(del);
             nodes.previewStrip.appendChild(box);
         });
 
@@ -944,6 +1193,13 @@
             if (mention.open) refreshMention();
             return;
         }
+        if (d.type === 'CM_SHOT_RES') {
+            var done = shotWait[d.id];
+            if (!done) return;
+            delete shotWait[d.id];
+            done(d, '');
+            return;
+        }
         if (d.type === 'CM_SENT') {
             var m = pendingSend[d.reqId];
             if (!m) return;
@@ -1039,8 +1295,8 @@
                     }
                 }
                 if (!open) {
-                    nodes.btn.classList.add('cmc-flash');
-                    setTimeout(function () { nodes.btn.classList.remove('cmc-flash'); }, 1600);
+                    nodes.root.classList.add('cmc-flash');
+                    setTimeout(function () { nodes.root.classList.remove('cmc-flash'); }, 1600);
                 }
                 applyTitle();
             }
@@ -1150,20 +1406,116 @@
         return null;
     }
 
-    function mix(c, to, k) { return Math.round(c + (to - c) * k); }
+    function clampColor(c) {
+        return c.map(function (v) { return Math.max(0, Math.min(255, Math.round(v))); });
+    }
+
+    function mixRgb(a, b, k) {
+        return clampColor(a.map(function (v, i) { return v + (b[i] - v) * k; }));
+    }
+
+    function rgbCss(c) { return 'rgb(' + c[0] + ' ' + c[1] + ' ' + c[2] + ')'; }
+
+    function lumOf(c) { return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; }
+
+    function pageDark() {
+        try {
+            var probes = [document.body, document.documentElement, document.querySelector('#app, #root, main')];
+            for (var i = 0; i < probes.length; i++) {
+                if (!probes[i]) continue;
+                var bg = getComputedStyle(probes[i]).backgroundColor || '';
+                var m = /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+))?/.exec(bg);
+                if (m && (m[4] === undefined || Number(m[4]) > 0.5)) {
+                    return lumOf([+m[1], +m[2], +m[3]]) < 0.42;
+                }
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    function mdScheme(t, dark) {
+        var W = [255, 255, 255], K = [0, 0, 0], s = {};
+        if (!dark) {
+            s['primary'] = rgbCss(t);
+            s['on-primary'] = rgbCss(lumOf(t) > 0.62 ? [24, 18, 14] : W);
+            s['primary-container'] = rgbCss(mixRgb(t, W, 0.8));
+            s['on-primary-container'] = rgbCss(mixRgb(t, K, 0.55));
+            s['secondary'] = rgbCss(mixRgb(t, [112, 100, 94], 0.78));
+            s['on-secondary'] = rgbCss(W);
+            s['secondary-container'] = rgbCss(mixRgb(t, W, 0.88));
+            s['on-secondary-container'] = rgbCss(mixRgb(t, [52, 42, 37], 0.8));
+            s['tertiary'] = s['secondary'];
+            s['on-tertiary'] = s['on-secondary'];
+            s['tertiary-container'] = rgbCss(mixRgb(t, W, 0.84));
+            s['on-tertiary-container'] = rgbCss(mixRgb(t, [40, 34, 30], 0.82));
+            s['surface'] = rgbCss(mixRgb(t, W, 0.975));
+            s['on-surface'] = rgbCss(mixRgb(t, [22, 19, 17], 0.93));
+            s['surface-container-lowest'] = rgbCss(W);
+            s['surface-container-low'] = rgbCss(mixRgb(t, W, 0.956));
+            s['surface-container'] = rgbCss(mixRgb(t, W, 0.936));
+            s['surface-container-high'] = rgbCss(mixRgb(t, W, 0.906));
+            s['surface-container-highest'] = rgbCss(mixRgb(t, W, 0.876));
+            s['on-surface-variant'] = rgbCss(mixRgb(t, [96, 88, 84], 0.88));
+            s['outline'] = rgbCss(mixRgb(t, [124, 116, 112], 0.82));
+            s['outline-variant'] = rgbCss(mixRgb(t, [204, 196, 192], 0.86));
+            s['error'] = '#b3261e';
+            s['on-error'] = '#ffffff';
+            s['error-container'] = '#f9dedc';
+            s['on-error-container'] = '#410e0b';
+            s['inverse-surface'] = '#303033';
+            s['inverse-on-surface'] = '#f2f0f4';
+            s['scrim'] = '#000000';
+            s['shadow'] = '#000000';
+        } else {
+            s['primary'] = rgbCss(mixRgb(t, W, 0.38));
+            s['on-primary'] = rgbCss(mixRgb(t, K, 0.74));
+            s['primary-container'] = rgbCss(mixRgb(t, K, 0.52));
+            s['on-primary-container'] = rgbCss(mixRgb(t, W, 0.88));
+            s['secondary'] = rgbCss(mixRgb(t, [204, 194, 188], 0.72));
+            s['on-secondary'] = rgbCss(mixRgb(t, K, 0.7));
+            s['secondary-container'] = rgbCss(mixRgb(t, [70, 56, 48], 0.66));
+            s['on-secondary-container'] = rgbCss(mixRgb(t, W, 0.88));
+            s['tertiary'] = s['secondary'];
+            s['on-tertiary'] = s['on-secondary'];
+            s['tertiary-container'] = rgbCss(mixRgb(t, [60, 46, 40], 0.66));
+            s['on-tertiary-container'] = rgbCss(mixRgb(t, W, 0.88));
+            s['surface'] = rgbCss(mixRgb(t, [18, 16, 15], 0.94));
+            s['on-surface'] = rgbCss(mixRgb(t, [238, 232, 228], 0.93));
+            s['surface-container-lowest'] = rgbCss(mixRgb(t, [10, 9, 9], 0.95));
+            s['surface-container-low'] = rgbCss(mixRgb(t, [24, 22, 21], 0.94));
+            s['surface-container'] = rgbCss(mixRgb(t, [30, 28, 27], 0.94));
+            s['surface-container-high'] = rgbCss(mixRgb(t, [38, 36, 35], 0.94));
+            s['surface-container-highest'] = rgbCss(mixRgb(t, [46, 44, 43], 0.94));
+            s['on-surface-variant'] = rgbCss(mixRgb(t, [204, 196, 192], 0.86));
+            s['outline'] = rgbCss(mixRgb(t, [150, 142, 138], 0.82));
+            s['outline-variant'] = rgbCss(mixRgb(t, [78, 70, 66], 0.82));
+            s['error'] = '#f2b8b5';
+            s['on-error'] = '#601410';
+            s['error-container'] = '#8c1d18';
+            s['on-error-container'] = '#f9dedc';
+            s['inverse-surface'] = '#e6e0e9';
+            s['inverse-on-surface'] = '#303033';
+            s['scrim'] = '#000000';
+            s['shadow'] = '#000000';
+        }
+        return s;
+    }
 
     function applyTheme() {
         if (!nodes.root) return;
-        var rgb = readTint();
-        if (!rgb) return;
-        var key = rgb.join(',');
+        var rgb = readTint() || [255, 120, 41];
+        var dark = pageDark();
+        var key = rgb.join(',') + (dark ? 'd' : 'l');
         if (key === themeKey) return;
         themeKey = key;
-        var soft = rgb.map(function (c) { return mix(c, 255, .62); });   
-        var deep = rgb.map(function (c) { return mix(c, 0, .34); });     
-        nodes.root.style.setProperty('--cmc-tint', key);
-        nodes.root.style.setProperty('--cmc-tint-soft', soft.join(','));
-        nodes.root.style.setProperty('--cmc-tint-deep', deep.join(','));
+        var sch = mdScheme(rgb, dark);
+        [nodes.root, nodes.shotLayer].forEach(function (host) {
+            if (!host) return;
+            Object.keys(sch).forEach(function (name) {
+                host.style.setProperty('--md-sys-color-' + name, sch[name]);
+            });
+            host.style.colorScheme = dark ? 'dark' : 'light';
+        });
     }
 
     var themeTimer = 0;
@@ -1233,20 +1585,19 @@
             '\n收发 ' + st.msgOut + '/' + st.msgIn + ' · 回执 ' + st.acks +
             ' · rev ' + st.revision + (st.lastError ? ' · 错误 ' + st.lastError : '');
 
-        if (st.connected) {
-            if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
-            nodes.root.classList.remove('cmc-off');
-        } else if (!hideTimer && !nodes.root.classList.contains('cmc-off')) {
-            hideTimer = setTimeout(function () {
-                hideTimer = null;
-                if (!st.connected) nodes.root.classList.add('cmc-off');
-            }, 1200);
-        }
+        if (st.connected || st.collab) nodes.root.classList.remove('cmc-off');
+        else nodes.root.classList.add('cmc-off');
+    }
+
+    function shortLabel(name, id) {
+        var n = String(name || '协作成员');
+        if (n.length > 8) n = n.slice(0, 8) + '…';
+        return id ? n + ' #' + id : n;
     }
 
     function renderIdentity() {
         if (!nodes.me) return;
-        nodes.me.textContent = label(myName, myId);
+        nodes.me.label = shortLabel(myName || '协作成员', myId);
         nodes.me.title = myId ? ('协作 id：' + myId + (myName ? ' · ' + myName : '')) : '正在获取协作身份…';
     }
 
@@ -1290,7 +1641,8 @@
         meta.appendChild(el('span', 'cmc-time', hhmmss(m.ts)));
         if (atMe) meta.appendChild(el('span', 'cmc-atme', '@我'));
         if (m.self && m.state === 'ack') {
-            var tick = el('span', 'cmc-tick', '✓');
+            var tick = el('span', 'cmc-tick');
+            tick.innerHTML = ICON_CHECK;
             tick.title = '服务器已接收（operation_ack code=1）';
             meta.appendChild(tick);
         }
@@ -1307,11 +1659,7 @@
                 im.className = 'cmc-img';
                 im.alt = '图片';
                 im.src = u;
-                im.addEventListener('click', function () {
-                    nodes.bigImg.src = u;
-                    nodes.bigMeta.textContent = (im.naturalWidth || 0) + ' × ' + (im.naturalHeight || 0) + ' · 点击空白处关闭';
-                    nodes.lightbox.classList.remove('cmc-hidden');
-                });
+                im.addEventListener('click', function () { openLightbox(u); });
                 
                 im.addEventListener('load', function () {
                     if (stickBottom && nodes.list) nodes.list.scrollTop = nodes.list.scrollHeight;
@@ -1478,11 +1826,10 @@
         watchTheme();
         watchTitle();
         watchPage();
-        setTimeout(ping, 300);
-        setTimeout(ping, 1200);
+        ping();
+        setTimeout(ping, 400);
         setInterval(ping, 5000);
 
-        
         var lastWork = readWorkName();
         setInterval(function () {
             var now = readWorkName();
@@ -1491,9 +1838,13 @@
     }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function () { setTimeout(start, 700); });
+        document.addEventListener('DOMContentLoaded', start);
     } else {
-        setTimeout(start, 700);
+        start();
     }
-    setTimeout(function () { if (!document.getElementById('cmc-root')) build(); }, 3000);
+    setTimeout(function () {
+        if (document.getElementById('cmc-root')) return;
+        build();
+        applyTheme();
+    }, 1500);
 })();

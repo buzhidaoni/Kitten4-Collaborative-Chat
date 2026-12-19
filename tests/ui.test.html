@@ -1,0 +1,116 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Kitten4 协作聊天 UI 测试</title>
+<style>* { margin: 0; padding: 0; box-sizing: border-box; }</style>
+<link rel="stylesheet" href="../style.css">
+<script>
+window.__errors = [];
+window.addEventListener('error', function (e) { window.__errors.push(String(e.message || e.error)); });
+window.addEventListener('unhandledrejection', function (e) { window.__errors.push(String(e.reason)); });
+
+window.__wsList = [];
+window.__wsSent = [];
+function FakeWS(url) {
+    this.url = url;
+    this.readyState = 0;
+    this._l = { message: [], open: [], close: [] };
+    window.__wsList.push(this);
+}
+FakeWS.prototype.addEventListener = function (t, f) { (this._l[t] = this._l[t] || []).push(f); };
+FakeWS.prototype.removeEventListener = function (t, f) { this._l[t] = (this._l[t] || []).filter(function (x) { return x !== f; }); };
+FakeWS.prototype.send = function (d) { window.__wsSent.push(String(d)); };
+FakeWS.prototype.open = function () {
+    this.readyState = 1;
+    (this._l.open || []).slice().forEach(function (f) { f.call(this, {}); }, this);
+};
+FakeWS.prototype.close = function () {
+    this.readyState = 3;
+    (this._l.close || []).slice().forEach(function (f) { f.call(this, {}); }, this);
+};
+FakeWS.prototype.emit = function (data) {
+    var blocked = false;
+    var ev = { data: data, stopImmediatePropagation: function () { blocked = true; }, stopPropagation: function () { blocked = true; } };
+    (this._l.message || []).slice().forEach(function (f) { if (!blocked) f.call(this, ev); }, this);
+    return blocked;
+};
+FakeWS.CONNECTING = 0; FakeWS.OPEN = 1; FakeWS.CLOSING = 2; FakeWS.CLOSED = 3;
+window.WebSocket = FakeWS;
+
+window.__captureCalls = [];
+window.__shotDataUrl = '';
+window.chrome = {
+    runtime: {
+        lastError: null,
+        sendMessage: function (msg, cb) {
+            var root = document.getElementById('cmc-root');
+            window.__captureCalls.push({
+                type: msg && msg.type,
+                hidden: !!(root && root.classList.contains('cmc-capturing')),
+                visibility: root ? getComputedStyle(root).visibility : ''
+            });
+            if (msg && msg.type === 'CM_CAPTURE') {
+                var url = window.__shotDataUrl;
+                setTimeout(function () { cb({ ok: true, dataUrl: url }); }, 80);
+            }
+        }
+    },
+    storage: {
+        local: {
+            get: function (k, cb) { cb({}); },
+            remove: function () {},
+            set: function () {}
+        }
+    }
+};
+
+window.__makeShot = function (w, h) {
+    var cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    var ctx = cv.getContext('2d');
+    var data = ctx.createImageData(w, h);
+    var seed = 123456789;
+    for (var i = 0; i < data.data.length; i += 4) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        data.data[i] = seed & 255;
+        data.data[i + 1] = (seed >> 7) & 255;
+        data.data[i + 2] = (seed >> 15) & 255;
+        data.data[i + 3] = 255;
+    }
+    ctx.putImageData(data, 0, 0);
+    return cv.toDataURL('image/jpeg', 0.92);
+};
+</script>
+<script src="../md3.js"></script>
+<script src="../inject.js"></script>
+<script src="../bridge.js"></script>
+<script src="../content.js"></script>
+<script>
+(function () {
+    if (location.search.indexOf('offline') >= 0) return;
+    var PREFIX = '#%^&114514*/n';
+    var doc = {
+        project_name: '测试作品',
+        theatre: {
+            current_scene: 'sceneB',
+            scenes_order: ['sceneA', 'sceneB'],
+            scenes: {
+                sceneA: { id: 'sceneA', name: '屏幕1', block_data_json: { comments: {} } },
+                sceneB: { id: 'sceneB', name: '屏幕2', block_data_json: { comments: {} } }
+            },
+            actors: {}
+        }
+    };
+    var ws = new WebSocket('wss://socketcoll.codemao.cn:8098/collaborate/?work_id=777');
+    window.__testWs = ws;
+    if (location.search.indexOf('pending') >= 0) return;
+    ws.open();
+    ws.emit('42' + JSON.stringify(['join_ack', { code: 1, data: { doc: doc, revision: 3 } }]));
+})();
+</script>
+</head>
+<body>
+<div id="editor">Kitten4 页面内容</div>
+</body>
+</html>

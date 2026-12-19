@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kitten4 协作聊天（Kitten4-Collaborative-Chat）",
-  "version": "4.2",
+  "version": "5.0",
   "description": "Kitten4 协作聊天",
   "icons": {
     "16": "icon16.png",
@@ -19,23 +19,37 @@
     }
   },
   "minimum_chrome_version": "111",
-  "background": { "service_worker": "background.js" },
-  "permissions": ["storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
   "host_permissions": [
-    "*://kitten4.codemao.cn/*"
+    "*://kitten4.codemao.cn/*",
+    "<all_urls>"
   ],
   "content_scripts": [
     {
-      "matches": ["*://kitten4.codemao.cn/"],
-      "js": ["inject.js"],
+      "matches": [
+        "*://kitten4.codemao.cn/*"
+      ],
+      "js": [
+        "inject.js",
+        "md3.js",
+        "content.js"
+      ],
+      "css": [
+        "style.css"
+      ],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": false
     },
     {
-      "matches": ["*://kitten4.codemao.cn/"],
-      "js": ["content.js"],
-      "css": ["style.css"],
+      "matches": [
+        "*://kitten4.codemao.cn/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
       "run_at": "document_start",
       "all_frames": false
     }
